@@ -20,15 +20,15 @@ Two parallel streams cover the same activity from different angles:
 - **`Stop`** — terminal assistant message as `model_response`, then
   `task_complete` marker. Fires only when the agent truly stops (no
   more iterations queued), so it's sparse.
-- **`SessionEnd`** — opens a case for the run, links the run as
-  evidence, exports a signed dossier bundle to
-  `$TRACKWARD_BUNDLE_DIR` (default `/tmp`), uploads the raw
-  transcript file as a `claude-code-transcript` artifact.
+- **`SessionEnd`** — final snapshot pass, then an `artifact_file`
+  request: the harvester pins the raw transcript as a content-addressed
+  `claude-code-transcript` artifact (its sha256 lands in the signed
+  hash chain), then a closing `session_end` event referencing it.
 
 **Transcript snapshot stream** (`trackward-snapshot.sh` fired alongside
-UserPromptSubmit, PostToolUse, Stop, SessionEnd) — POSTs every line
-of Claude Code's transcript JSONL that hasn't been posted yet, as a
-typed `transcript_*` event:
+UserPromptSubmit, PostToolUse, Stop, SessionEnd) — spools every line
+of Claude Code's transcript JSONL that hasn't been captured yet, as a
+typed `transcript_*` record:
 
 - `transcript_assistant_text`, `transcript_assistant_thinking`,
   `transcript_assistant_tool_use` (one per content block in an
@@ -61,8 +61,12 @@ session logs after the fact.
 
 ## Install
 
-1. Bring up the Trackward stack (`docker compose up -d` + run ledger
-   and gateway, or `helm install` against your cluster).
+1. Start the recorder/harvester: `cargo run --release -- serve` from
+   the repo root. For anything you plan to audit later, set
+   `TRACKWARD_ENV=production` and a pinned signing key (see the
+   top-level README). The hooks themselves only append to the local
+   spool (`~/.trackward/spool`) — capture keeps working even while the
+   recorder is down; the spool drains when it returns.
 
 2. Copy `settings.json` into `~/.claude/settings.json` (user-scope) or
    `.claude/settings.json` in your repo (project-scope). Replace
@@ -73,49 +77,48 @@ session logs after the fact.
 3. Configure env (in your shell profile or `~/.claude/env`):
 
    ```sh
-   export TRACKWARD_LEDGER_URL=http://localhost:3000
    export TRACKWARD_ACTOR=claude-code@your-name
-   # Optional. Required when LEDGER_AUTH_TOKEN is set on the ledger.
-   export TRACKWARD_LEDGER_TOKEN=...
-   # Optional. Where bundles get dropped on SessionEnd.
-   export TRACKWARD_BUNDLE_DIR=$HOME/trackward-bundles
+   # Optional. Only if you move the spool from ~/.trackward/spool:
+   export TRACKWARD_SPOOL_DIR=...
    ```
 
-4. Start a fresh Claude Code session. At session end, the hook prints
-   the bundle path. Verify it offline:
+4. Start a fresh Claude Code session, do some work, and look in the
+   recorder's data dir. Audit the trail offline any time:
 
    ```sh
-   verifier $TRACKWARD_BUNDLE_DIR/trackward-claude-<session_id>.bundle.json
+   jq -r '.kind' trackward-data/2026-07/2026-07-14.jsonl | sort | uniq -c
+   trackward verify trackward-data --key-id <pinned key_id>
    ```
 
 ## What this proves to a customer
 
 Every Bash command, every file read, every file edit, every model turn
-in a Claude Code session lands in an append-only Postgres table,
-chained to its predecessor by a hash that includes the actor, anchored
-periodically to a signed merkle root in S3 WORM, and exportable as a
-self-contained bundle the auditor verifies offline with no callback to
-your infrastructure. Drop a few hooks into `settings.json`, get
-audit-grade evidence of agent behaviour.
+in a Claude Code session lands in a daily JSONL file, chained to its
+predecessor by a hash that includes the actor, pinned by an
+Ed25519-signed manifest on every append, and verifiable offline with
+`trackward verify` against a pinned key — no callback to your
+infrastructure. Drop a few hooks into `settings.json`, get audit-grade
+evidence of agent behaviour.
 
 ## Limits worth naming
 
 - **Crash window between snapshots.** The snapshot fires on
-  UserPromptSubmit / PostToolUse / Stop / SessionEnd. A `kill -9` (or
-  ledger-unreachable error) between those events loses transcript
-  lines written in that interval. Live tool calls are always safe
-  (PreToolUse/PostToolUse fired synchronously). Ground-truth recovery:
-  the SessionEnd transcript-artifact upload — if even that's missed,
-  the operator still has the original transcript file on disk and can
-  re-mirror with `trackward-snapshot.sh` against the existing run_id.
+  UserPromptSubmit / PostToolUse / Stop / SessionEnd. A `kill -9`
+  between those events loses transcript lines written in that interval.
+  Live tool calls are always safe (PreToolUse/PostToolUse fired
+  synchronously into the spool). Ground-truth recovery: the SessionEnd
+  `artifact_file` pin — if even that's missed, the operator still has
+  the original transcript file on disk and can re-mirror with
+  `trackward-snapshot.sh` against the existing run_id.
 - **Session-state files in `/tmp`** are not durable across machine
   restarts mid-session. Acceptable for v1; revisit if customers run
   Claude Code in long-lived containers that survive a host reboot.
 - **`call_id` is synthesized client-side** (timestamp + pid). Good
   enough for single-machine sessions; not unique across a fleet.
-- **Hooks run under the user's shell environment.** If a hook script
-  fails (network down, ledger unreachable), Claude Code by default
-  continues — meaning there *can* be silent gaps. Set
-  `failOnHookError: true` in `settings.json` if you want hard-stop
-  behaviour. Trackward's preferred posture: fail-loud, since a missing
-  hook is the audit story breaking.
+- **Hooks run under the user's shell environment.** A hook can only
+  fail on a local filesystem error now (there is no network in the
+  capture path); Claude Code by default continues past hook failures.
+  Set `failOnHookError: true` in `settings.json` if you want hard-stop
+  behaviour. Recorder downtime is no longer a gap: the spool buffers
+  and drains when the harvester returns; `trackward status` shows
+  per-spool liveness and backlog.

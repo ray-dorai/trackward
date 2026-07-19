@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Stop hook: turn boundary. Record the assistant's final message as a
-# `model_response` event (extracted from the transcript file) and a
+# Stop hook: turn boundary. Spool the assistant's final message as a
+# `model_response` record (extracted from the transcript file) and a
 # `task_complete` marker.
 
 set -euo pipefail
-
-LEDGER="${TRACKWARD_LEDGER_URL:-http://localhost:3000}"
-ACTOR="${TRACKWARD_ACTOR:-claude-code@$(whoami)}"
-TOKEN="${TRACKWARD_LEDGER_TOKEN:-}"
+source "$(dirname "$0")/trackward-lib.sh"
 
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // "unknown"')
@@ -17,9 +14,6 @@ STATE="/tmp/trackward-claude-${SESSION_ID}.json"
 [[ -f "$STATE" ]] || exit 0
 RUN=$(jq -r .run_id "$STATE")
 
-declare -a AUTH=()
-[[ -n "$TOKEN" ]] && AUTH=(-H "Authorization: Bearer $TOKEN")
-
 # Pull the last assistant message from the transcript JSONL, if available.
 LAST_ASSISTANT=""
 if [[ -n "$TRANSCRIPT" && -f "$TRANSCRIPT" ]]; then
@@ -27,17 +21,7 @@ if [[ -n "$TRANSCRIPT" && -f "$TRANSCRIPT" ]]; then
 fi
 
 if [[ -n "$LAST_ASSISTANT" ]]; then
-  curl -fsS -X POST "$LEDGER/runs/$RUN/events" \
-    -H "x-trackward-actor: $ACTOR" \
-    -H "content-type: application/json" \
-    "${AUTH[@]}" \
-    -d "$(jq -n --argjson m "$LAST_ASSISTANT" '{kind: "model_response", body: $m}')" \
-    >/dev/null
+  trackward_emit "$SESSION_ID" "$RUN" model_response "$LAST_ASSISTANT"
 fi
 
-curl -fsS -X POST "$LEDGER/runs/$RUN/events" \
-  -H "x-trackward-actor: $ACTOR" \
-  -H "content-type: application/json" \
-  "${AUTH[@]}" \
-  -d '{"kind": "task_complete", "body": {}}' \
-  >/dev/null
+trackward_emit "$SESSION_ID" "$RUN" task_complete '{}'

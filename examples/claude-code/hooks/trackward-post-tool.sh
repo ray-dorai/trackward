@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# PostToolUse hook: record `tool_result` event and a tool_invocation row.
-# Pulls the matching call_id from the per-session pending file written
-# by PreToolUse.
+# PostToolUse hook: spool the paired `tool_result` record plus a
+# first-class `tool_invocation` record. Pulls the matching call_id from
+# the per-session pending file written by PreToolUse.
 
 set -euo pipefail
-
-LEDGER="${TRACKWARD_LEDGER_URL:-http://localhost:3000}"
-ACTOR="${TRACKWARD_ACTOR:-claude-code@$(whoami)}"
-TOKEN="${TRACKWARD_LEDGER_TOKEN:-}"
+source "$(dirname "$0")/trackward-lib.sh"
 
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // "unknown"')
@@ -32,23 +29,10 @@ if [[ -f "$PENDING" ]]; then
   fi
 fi
 
-declare -a AUTH=()
-[[ -n "$TOKEN" ]] && AUTH=(-H "Authorization: Bearer $TOKEN")
+trackward_emit "$SESSION_ID" "$RUN" tool_result "$(jq -n \
+  --arg cid "$CALL_ID" --arg tool "$TOOL_NAME" --argjson out "$TOOL_RESPONSE" \
+  '{call_id: $cid, tool: $tool, output: $out}')"
 
-curl -fsS -X POST "$LEDGER/runs/$RUN/events" \
-  -H "x-trackward-actor: $ACTOR" \
-  -H "content-type: application/json" \
-  "${AUTH[@]}" \
-  -d "$(jq -n --arg cid "$CALL_ID" --arg tool "$TOOL_NAME" --argjson out "$TOOL_RESPONSE" \
-    '{kind: "tool_result", body: {call_id: $cid, tool: $tool, output: $out}}')" \
-  >/dev/null
-
-curl -fsS -X POST "$LEDGER/tool-invocations" \
-  -H "x-trackward-actor: $ACTOR" \
-  -H "content-type: application/json" \
-  "${AUTH[@]}" \
-  -d "$(jq -n \
-    --arg run "$RUN" --arg tool "$TOOL_NAME" \
-    --argjson input "$TOOL_INPUT" --argjson out "$TOOL_RESPONSE" \
-    '{run_id: $run, tool: $tool, input: $input, output: $out, status: "ok"}')" \
-  >/dev/null
+trackward_emit "$SESSION_ID" "$RUN" tool_invocation "$(jq -n \
+  --arg tool "$TOOL_NAME" --argjson input "$TOOL_INPUT" --argjson out "$TOOL_RESPONSE" \
+  '{tool: $tool, input: $input, output: $out, status: "ok"}')"

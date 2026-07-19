@@ -1,41 +1,26 @@
-[workspace]
-resolver = "2"
-members = [
-    "crates/chain-core",
-    "services/ledger",
-    "services/gateway",
-    "tools/verifier",
-]
+[package]
+name = "trackward"
+version = "0.2.0"
+edition = "2021"
 
-[workspace.dependencies]
-axum = { version = "0.8", features = ["multipart"] }
+[dependencies]
+aws-config = "1"
+aws-sdk-s3 = "1"
+axum = "0.8"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hex = "0.4"
+libc = "0.2"
+rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "migrate"] }
+thiserror = "2"
 tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.6", features = ["trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-opentelemetry = "0.24"
-opentelemetry_sdk = { version = "0.24", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.17", features = ["grpc-tonic"] }
-tracing-opentelemetry = "0.25"
 uuid = { version = "1", features = ["v7", "serde"] }
-aws-config = "1"
-aws-sdk-s3 = "1"
-thiserror = "2"
-hex = "0.4"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
-ed25519-dalek = { version = "2", features = ["rand_core"] }
-rand = "0.8"
-rand_core = "0.6"
-axum-server = { version = "0.7", features = ["tls-rustls"] }
-rustls = "0.23"
-# PEM parsing routes through `rustls_pki_types::pem::PemObject`; the
-# former `rustls-pemfile` dep is RustSec-flagged unmaintained and
-# `PemObject` is its sanctioned successor (already in our tree via
-# rustls 0.23).
-rustls-pki-types = { version = "1", features = ["alloc", "std"] }
-rcgen = "0.13"
+
+[dev-dependencies]
+tempfile = "3"

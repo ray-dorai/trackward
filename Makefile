@@ -1,17 +1,19 @@
-.PHONY: up down build run test
+.PHONY: build run test verify keygen ship
 
-up:
-	docker compose up -d
-
-down:
-	docker compose down
+ship:
+	cargo run --release -- ship
 
 build:
-	cargo build
+	cargo build --release
 
-run: up
-	cp -n .env.example .env 2>/dev/null || true
-	set -a && . ./.env && set +a && cargo run -p ledger
+run:
+	cargo run --release -- serve
 
 test:
-	cargo test --workspace
+	cargo test
+
+verify:
+	cargo run --release -- verify
+
+keygen:
+	cargo run --release -- keygen

@@ -49,7 +49,7 @@ verifier validates the chain offline.
 |---|---|
 | `TRACKWARD_LEDGER_URL`   | default `http://localhost:3000` |
 | `TRACKWARD_ACTOR`        | default `model-proxy@$USER` |
-| `TRACKWARD_LEDGER_TOKEN` | optional bearer if ledger has `LEDGER_AUTH_TOKEN` set |
+| `TRACKWARD_LEDGER_TOKEN` | optional bearer if the recorder has `TRACKWARD_AUTH_TOKEN` set |
 | `TRACKWARD_FAIL_LOUD`    | if set, ledger errors abort the proxy instead of just logging |
 
 ## Limits (v1 / MVP)

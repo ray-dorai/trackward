@@ -1,0 +1,4 @@
+# Merge into ~/.codex/config.toml. Replace /PATH/TO/trackward with the
+# absolute path to your checkout. Codex invokes the program with one
+# JSON payload as the last argument on events like agent-turn-complete.
+notify = ["bash", "/PATH/TO/trackward/examples/codex/trackward-codex-notify.sh"]

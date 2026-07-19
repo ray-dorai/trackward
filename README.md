@@ -10,166 +10,211 @@ safe-harbor terms.
 
 ## Overview
 
-trackward is a black-box recorder for AI agents. A gateway sits between the
-agent and its tools/retrieval, and a ledger stores every run as an append-only,
-signed chain of events, tool invocations, side effects, guardrail decisions,
-human approvals, and artifacts. Investigators can export a **signed dossier
-bundle** for any case and verify it offline with the `verifier` CLI.
+trackward is a black-box recorder for AI agents — a witness, not a
+correspondent. Capture layers never call anything: their hot path is a
+local append to a spool file (microseconds, cannot hang the agent,
+cannot be refused). A single small binary harvests the spools on its
+own clock and applies the trust machinery — chain, sign, ship — at
+ingestion:
 
-**Integration: four tiers, pick by what your agent allows.** See
-[docs/integrate-an-agent.md](docs/integrate-an-agent.md) for the full guide.
+```
+agent hot path              trackward serve                 off-host
+─────────────              ────────────────                ─────────
+spool/claude-code-<sid>.jsonl ─┐
+spool/pi-<sid>.jsonl          ─┼─ harvest → chain → sign ──→ S3 Object
+spool/codex-<tid>.jsonl       ─┘   (at-least-once)           Lock / WORM
+```
 
-1. **Model API proxy** ([`tools/trackward-model-proxy/`](tools/trackward-model-proxy/))
-   — universal, captures every prompt and model output at the API boundary.
-   Works against any agent because every agent talks to a model API.
-2. **Hook-level** ([`examples/claude-code/`](examples/claude-code/)) — drop
-   `settings.json` into `~/.claude/`; semantically rich, agent-specific.
-3. **OS syscall capture** ([`tools/trackward-trace/`](tools/trackward-trace/))
-   — wrap the agent with `trackward-trace --`. Universal action-level capture.
-4. **Log mirror** — best-effort scrape, last resort.
+Everything lands in daily JSONL files under month folders — no
+database, no object store, readable with `jq`, auditable offline:
 
-The strongest posture is **Tier 1 + Tier 3 together**: double-entry
-bookkeeping, model decisions cross-checked against kernel actions.
+```
+trackward-data/
+  2026-07/
+    2026-07-13.jsonl            # one record per line, hash-chained
+    2026-07-13.manifest.json    # Ed25519-signed head of that chain
+    2026-07-14.jsonl
+    2026-07-14.manifest.json
+    artifacts/<sha256>          # content-addressed blobs (transcripts…)
+```
 
-## Services
+Each record carries `prev`/`hash` — a SHA-256 chain across lines *and*
+across days — and every append re-signs the day's manifest, which pins
+the chain head and record count. A background shipper anchors every
+manifest state (and the files themselves) to off-host storage the
+recorder can only add to. Together:
 
-- `services/ledger` — Postgres-backed append-only store. Signs export bundles
-  with a pinned Ed25519 key. `/health` is open; every other route requires
-  bearer auth when `LEDGER_AUTH_TOKEN` is set.
-- `services/gateway` — Proxies tool calls and retrieval, records everything to
-  the ledger, enforces human approvals on gated tools. `/health` is open;
-  `/tool/*`, `/retrieve`, `/approval/*` require bearer auth when
-  `GATEWAY_AUTH_TOKEN` is set.
-- `tools/verifier` — Offline CLI that checks an export bundle's manifest hash
-  against its signature, given the pinned public key.
+| Attack                                  | Caught by                                 |
+|-----------------------------------------|-------------------------------------------|
+| Edit or reorder a record                | per-line hash chain                       |
+| Truncate a file's tail                  | signed manifest (`head`, `records`)       |
+| Delete a whole day                      | cross-day chain + genesis check           |
+| Re-sign with another key                | pinned `key_id` (`verify --key-id`)       |
+| Self-consistent rewrite *with* the key  | shipped anchors (`verify --anchors`)      |
+| Recorder silently down                  | heartbeats + `verify --max-gap`           |
+
+A crash is not an attack: appends are fsynced, and the manifest is
+allowed to pin any verified *prefix* of the chain, so losing the
+manifest rewrite in a power cut never raises a false tamper alarm. A
+flock on the data dir refuses a second writer that would fork the
+chain, and all created directories are `0700` — the trail records
+everything an agent sees, secrets included, so it's private by
+construction. Harvesting is **at-least-once** (a crash between chain
+append and cursor persist duplicates records, never loses them);
+records carry both `ts` (the recorder's clock, which governs chain
+order and day placement) and `ts_source` (the capture layer's claim),
+and a backwards wall-clock step is itself recorded as a `clock_step`
+event. Under disk pressure the recorder sheds bulky artifacts first
+and keeps the event stream flowing. `trackward status` is the
+pre-flight check: capture liveness per spool, drain backlog, disk
+free, key and shipping configuration.
+
+Auditors verify a copy of the data dir offline with no callback to the
+service that produced it, and export a self-contained per-run dossier
+to hand an investigator:
+
+```bash
+aws s3 sync s3://your-anchor-bucket ./anchors   # or use the shipped dir
+trackward verify /path/to/trackward-data \
+  --key-id <pinned key_id> --anchors ./anchors --max-gap 3600
+trackward export <run-id>   # records + artifact bytes + signed
+                            # manifests, self-verified on write
+```
+
+## Capture layers
+
+The agent-side integrations write spool files (default
+`~/.trackward/spool`) — no network, no recorder dependency in the hot
+path. The model proxy is the one HTTP producer (it can sit on another
+host):
+
+- **Model API proxy** ([`tools/trackward-model-proxy/`](tools/trackward-model-proxy/))
+  — universal, captures every prompt and model output at the API
+  boundary (`ANTHROPIC_BASE_URL=http://localhost:8088`). Works against
+  any agent because every agent talks to a model API. Speaks HTTP to
+  the recorder (`POST /runs`, `/runs/{id}/events`).
+- **Claude Code hooks** ([`examples/claude-code/`](examples/claude-code/))
+  — drop `settings.json` into `~/.claude/`; semantically rich: every
+  prompt, tool call, and result, plus a progressive snapshot of the
+  full transcript, whose sha256 is pinned into the signed chain at
+  session end.
+- **Codex notify hook** ([`examples/codex/`](examples/codex/)) — one
+  line in `~/.codex/config.toml`; records every agent turn and mirrors
+  Codex's rollout files line-by-line.
+- **pi extension** ([`examples/pi/`](examples/pi/)) — drop one `.ts`
+  file into `~/.pi/agent/extensions/`; records prompts, tool calls
+  (*before* they execute — pi awaits the handler), results, assistant
+  messages, and pins pi's session file at shutdown.
 
 ## Development
 
 ```bash
-docker compose up -d     # Postgres + MinIO
-cargo test --workspace   # full suite, hits real DB/S3
+cargo test           # no external services needed
+tools/faultsim.sh    # fault injection: kill -9 loops + real ENOSPC
+                     # on a 2 MiB tmpfs (unprivileged user namespace)
+cargo run -- serve
 ```
 
-Without `LEDGER_ENV=production`, the ledger generates a fresh signing key per
-process — fine for dev, **useless for anything you plan to verify later**.
+The rig validates what the tests only verify: after repeated SIGKILLs
+mid-harvest and a genuinely full disk, the trail still verifies, no
+event is lost (duplicates allowed, loss never), torn tail writes are
+quarantined to a `.torn` sidecar and recorded as `tail_salvaged`, and
+artifacts shed under pressure while events keep flowing.
+
+Without `TRACKWARD_ENV=production`, the recorder generates a fresh
+signing key per process — fine for dev, **useless for anything you plan
+to audit later**.
 
 ## Running in production
 
-The dev defaults trade safety for friction. Before pointing a real agent at a
-real deployment, set all of the following. Each paragraph explains why the
-value matters, not just that it exists.
+### Signing key
 
-### Signing key (ledger)
-
-Every export bundle is signed with a pinned Ed25519 key. If that key isn't
-stable across ledger restarts, every dossier you've already exported becomes
-unverifiable because the public key no longer matches. Provision once, store
-in your secret manager, pin the public key (or its sha256 `key_id`) in every
-downstream verifier.
+Every day file's manifest is signed with a pinned Ed25519 key. If that
+key isn't stable across restarts, previously written days become
+unverifiable against the key you pinned. Provision once, store in your
+secret manager, pin the public key (or its sha256 `key_id`) with every
+auditor:
 
 ```
-LEDGER_ENV=production
-LEDGER_SIGNING_KEY_HEX=<64 hex chars = 32 bytes>
+TRACKWARD_ENV=production
+TRACKWARD_SIGNING_KEY_HEX=<64 hex chars = 32 bytes>
 ```
 
-Generate with any Ed25519 tool, e.g.:
+Generate with `trackward keygen` (prints the seed, public key, and
+`key_id`). Prefer `TRACKWARD_SIGNING_KEY_FILE` pointing at a file
+mounted by your secret manager — it keeps the seed out of the
+environment. In production mode, a missing key is a hard startup
+error, not a warning — silently generating a throwaway key is how you
+end up with unverifiable audit trails six months later.
 
-```bash
-python3 -c 'import secrets; print(secrets.token_hex(32))'
-```
+**Rotation:** new days sign with the new key; old days still verify
+against the *old* public key. Keep every public key you've ever used —
+discarding one orphans every day it signed. The recorder logs `key_id`
+at startup; record it alongside the date you rolled the key.
 
-**Rotation:** rotating the signing key means any new bundles sign with the new
-key; old bundles still verify against the *old* public key. Keep every public
-key you've ever used — discarding one orphans every bundle signed with it.
-The ledger logs `key_id` at startup; record it alongside the date you rolled
-the key.
-
-In production mode, missing `LEDGER_SIGNING_KEY_HEX` is a hard startup error,
-not a warning. That's intentional: silently generating a throwaway key is how
-you end up with unverifiable audit trails six months later.
-
-### Bearer auth (ledger and gateway)
-
-Both services gate every non-`/health` route behind
-`Authorization: Bearer <token>` when their respective token is set. When
-unset, auth is disabled — fine for local dev, catastrophic in production.
+### Bearer auth
 
 ```
-LEDGER_AUTH_TOKEN=<ledger token, long random string>
-GATEWAY_AUTH_TOKEN=<gateway token, long random string>
-LEDGER_CLIENT_TOKEN=<same value as LEDGER_AUTH_TOKEN>
+TRACKWARD_AUTH_TOKEN=<long random string>
 ```
 
-`LEDGER_CLIENT_TOKEN` is what the **gateway** presents to the ledger on every
-recording call; it must match the ledger's `LEDGER_AUTH_TOKEN`. Tokens are
-compared in constant time on both sides. Use two distinct tokens (one for the
-ledger, one for the gateway) so a leaked gateway token doesn't give direct
-ledger write access.
+When set, every non-`/health` route requires
+`Authorization: Bearer <token>` (compared in constant time). Capture
+layers present it via `TRACKWARD_LEDGER_TOKEN`. When unset, auth is
+disabled — fine for localhost, not for anything reachable from
+elsewhere. Bearer tokens are only as safe as the transport: anything
+beyond localhost needs TLS in front (nginx, Caddy, or a cloud LB).
 
-### TLS
+### Off-host anchoring (the control that makes it audit-grade)
 
-Two options — pick one based on what your customer's review board accepts:
-
-- **Reverse proxy / mesh terminates TLS.** Put nginx, Caddy, or a cloud LB
-  in front of each service and terminate there. Bearer tokens are only as
-  safe as the transport, so cleartext over the public internet is not an
-  option.
-- **Native mTLS on the pods.** Set `TLS_CERT_PATH`, `TLS_KEY_PATH`,
-  `TLS_CLIENT_CA_PATH` on the ledger and gateway to bind via rustls
-  directly (Phase 10). The Helm chart's `mtls.enabled=true` default
-  expects this. The gateway also presents a client cert to the ledger
-  via `LEDGER_CLIENT_CERT_PATH` / `LEDGER_CLIENT_KEY_PATH` /
-  `LEDGER_SERVER_CA_PATH`. All-or-nothing: partial configs refuse to
-  start so a misconfigured deploy doesn't silently serve plaintext.
-
-### Database and object store
+Local signatures prove nothing against an attacker who owns the
+recorder host *and* the signing key — they can rewrite a day
+self-consistently. Configure a ship sink and the recorder anchors every
+manifest state, day file, and artifact off-box on a cadence
+(`trackward ship` does the same as a one-shot, for cron):
 
 ```
-DATABASE_URL=postgres://...
-S3_BUCKET=...
-S3_REGION=...
-S3_ENDPOINT=<omit for real AWS; set for MinIO / other S3-compatibles>
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=...
+TRACKWARD_SHIP_S3_BUCKET=your-anchor-bucket
+TRACKWARD_SHIP_S3_PREFIX=trackward/        # optional
 ```
 
-The ledger's Postgres schema is append-only — there's a `deny_mutation`
-trigger on every table. Backups should be logical dumps (`pg_dump`) on a
-schedule that matches your retention commitments. Artifacts live in S3; the
-ledger stores only the sha256 and the object key. Your bucket lifecycle
-policy is your retention policy — set it explicitly.
+For audit-grade custody the bucket should have **Object Lock in
+compliance mode** with a retention period matching your commitments,
+versioning on, and the recorder's credentials limited to `s3:PutObject`
+(no delete, no lifecycle) — ideally in a different account than the
+recorder host. `TRACKWARD_SHIP_DIR` ships to a directory instead (a
+mounted WORM share or rsync target). Manifest snapshots are shipped as
+immutable objects — one per signed state, never overwritten — so
+`verify --anchors` can prove the local trail is a superset of every
+state that was ever anchored.
 
-### Observability
+### Retention and backup
 
-```
-OTEL_EXPORTER_OTLP_ENDPOINT=<OTLP collector URL>
-```
-
-Both services emit OpenTelemetry traces when this is set. The ledger also
-logs the signing `key_id` at startup; capture that line, you'll want it when
-you rotate.
+Retention is a bucket/directory policy: set Object Lock retention and
+lifecycle on the anchor bucket explicitly, and archive or delete local
+month folders on whatever schedule matches your commitments. The
+shipped copy doubles as the backup.
 
 ### Env var reference
 
-| Var                          | Service         | Purpose                                                    |
-|------------------------------|-----------------|------------------------------------------------------------|
-| `LEDGER_ENV`                 | ledger          | `production` makes the signing key mandatory               |
-| `LEDGER_SIGNING_KEY_HEX`     | ledger          | 32-byte Ed25519 seed, hex-encoded                          |
-| `LEDGER_AUTH_TOKEN`          | ledger          | Bearer required on all non-`/health` routes                |
-| `DATABASE_URL`               | ledger          | Postgres connection string                                 |
-| `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT` | ledger | Artifact store                                       |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | ledger | S3 credentials                                |
-| `LISTEN_ADDR`                | ledger          | Bind address (default `0.0.0.0:3000`)                      |
-| `GATEWAY_AUTH_TOKEN`         | gateway         | Bearer required on all non-`/health` routes                |
-| `LEDGER_CLIENT_TOKEN`        | gateway         | Bearer the gateway presents to the ledger                  |
-| `LEDGER_URL`                 | gateway         | Ledger base URL                                            |
-| `TOOL_ROUTES`                | gateway         | `name1=url1,name2=url2` routing table                      |
-| `GATED_TOOLS`                | gateway         | Comma-separated tools that require human approval          |
-| `RETRIEVAL_BACKEND`          | gateway         | URL of retrieval backend                                   |
-| `REGISTRY_DIR` / `PROMPT_WORKFLOW` / `PROMPT_VERSION` / `POLICY_SCOPE` / `POLICY_VERSION` / `GIT_SHA` | gateway | Registry binding — stamps runs with prompt+policy versions |
-| `GATEWAY_LISTEN_ADDR`        | gateway         | Bind address (default `0.0.0.0:4000`)                      |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`| both            | OTLP collector URL                                         |
-| `TLS_CERT_PATH` / `TLS_KEY_PATH` / `TLS_CLIENT_CA_PATH` | both | Native mTLS (Phase 10). All three set or all unset.        |
-| `LEDGER_CLIENT_CERT_PATH` / `LEDGER_CLIENT_KEY_PATH` / `LEDGER_SERVER_CA_PATH` | gateway | Client cert the gateway presents to the ledger     |
-| `ANCHOR_BUCKET` / `ANCHOR_INTERVAL_SECS` / `ANCHOR_RETAIN_DAYS` | ledger | WORM anchor bucket + cadence (Phase 9b)         |
-| `LEDGER_DEFAULT_ACTOR`       | ledger          | Optional fallback actor for legacy callers (Phase 8c)      |
+| Var                         | Purpose                                          |
+|-----------------------------|--------------------------------------------------|
+| `TRACKWARD_ENV`             | `production` makes the signing key mandatory     |
+| `TRACKWARD_SIGNING_KEY_HEX` | 32-byte Ed25519 seed, hex-encoded                |
+| `TRACKWARD_SIGNING_KEY_FILE`| File holding the seed (preferred over the env var) |
+| `TRACKWARD_AUTH_TOKEN`      | Bearer required on all non-`/health` routes      |
+| `TRACKWARD_DATA_DIR`        | Output root (default `./trackward-data`)         |
+| `TRACKWARD_SPOOL_DIR`       | Capture spools (default `~/.trackward/spool`)    |
+| `TRACKWARD_HARVEST_INTERVAL_MS` | Spool drain cadence in `serve` (default 1000) |
+| `TRACKWARD_MIN_FREE_MB`     | Below this, artifacts are shed (default 500)     |
+| `TRACKWARD_LISTEN_ADDR`     | Bind address (default `0.0.0.0:3000`)            |
+| `TRACKWARD_SHIP_S3_BUCKET` / `_PREFIX` / `_ENDPOINT` | Anchor bucket (S3 / MinIO) |
+| `TRACKWARD_SHIP_DIR`        | Anchor directory (alternative to S3)             |
+| `TRACKWARD_SHIP_INTERVAL_SECS` | Ship cadence in `serve` (default 300)         |
+| `TRACKWARD_HEARTBEAT_SECS`  | Heartbeat cadence (default 600; 0 disables)      |
+
+Agent-side capture layers read `TRACKWARD_SPOOL_DIR` and
+`TRACKWARD_ACTOR` only. The model proxy (HTTP tier) reads
+`TRACKWARD_LEDGER_URL` (default `http://localhost:3000`) and
+`TRACKWARD_LEDGER_TOKEN`. `--key-id` may be repeated after rotation —
+pinning is a keyring, not a single key.
