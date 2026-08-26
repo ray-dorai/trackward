@@ -65,7 +65,10 @@ async fn spool_lines_are_chained_with_source_time_preserved() {
         format!(
             "{}\n{}\n",
             spool_line("run_started", json!({"agent": "claude-code"})),
-            spool_line("tool_call", json!({"tool": "Bash", "input": {"command": "ls"}})),
+            spool_line(
+                "tool_call",
+                json!({"tool": "Bash", "input": {"command": "ls"}})
+            ),
         ),
     )
     .unwrap();
@@ -101,7 +104,11 @@ async fn partial_trailing_line_waits_for_completion() {
 
     let rec = recorder(data.path());
     let mut h = Harvester::new(spool.path(), data.path());
-    assert_eq!(h.harvest_once(&rec).await.unwrap(), 1, "partial line must wait");
+    assert_eq!(
+        h.harvest_once(&rec).await.unwrap(),
+        1,
+        "partial line must wait"
+    );
 
     // Writer finishes the line → next tick picks up exactly that line.
     let rest = &spool_line("tool_call", json!({"tool": "bash"}))[20..];
@@ -157,7 +164,10 @@ async fn lost_cursor_write_duplicates_rather_than_loses() {
 
     assert_eq!(kinds(data.path()), ["tool_call", "tool_call"]);
     let reports = verify_dir(data.path(), &[]).unwrap();
-    assert!(reports.iter().all(|r| r.error.is_none()), "duplicates are not tamper");
+    assert!(
+        reports.iter().all(|r| r.error.is_none()),
+        "duplicates are not tamper"
+    );
 }
 
 #[tokio::test]
@@ -206,15 +216,24 @@ async fn artifact_file_request_pins_blob_by_reference() {
     assert_eq!(h.harvest_once(&rec).await.unwrap(), 1);
 
     let day = &walkdir(data.path())[0];
-    let record: serde_json::Value =
-        serde_json::from_str(std::fs::read_to_string(day).unwrap().lines().next().unwrap())
-            .unwrap();
+    let record: serde_json::Value = serde_json::from_str(
+        std::fs::read_to_string(day)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(record["kind"], "artifact");
     assert_eq!(record["body"]["sha256"].as_str().unwrap(), sha);
     // Blob landed content-addressed and the whole trail verifies
     // (verify re-hashes artifact blobs).
     let reports = verify_dir(data.path(), &[]).unwrap();
-    assert!(reports.iter().all(|r| r.error.is_none()), "{:?}", reports[0].error);
+    assert!(
+        reports.iter().all(|r| r.error.is_none()),
+        "{:?}",
+        reports[0].error
+    );
 }
 
 #[tokio::test]

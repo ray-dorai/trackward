@@ -44,7 +44,11 @@ async fn ship_once_uploads_day_manifest_and_artifacts_idempotently() {
     let shipper = Shipper::new(data.path(), Sink::dir(anchors.path()));
     let first = shipper.ship_once().await.unwrap();
     // Day file + one manifest snapshot + one artifact blob.
-    assert_eq!(first.uploaded, 3, "expected 3 uploads, got {}", first.uploaded);
+    assert_eq!(
+        first.uploaded, 3,
+        "expected 3 uploads, got {}",
+        first.uploaded
+    );
 
     let today = Local::now().date_naive();
     let day_name = today.format("%Y-%m-%d");
@@ -68,7 +72,12 @@ async fn ship_once_uploads_day_manifest_and_artifacts_idempotently() {
     // One more record → day file re-ships (append-only growth) and a
     // new manifest snapshot lands beside the old one.
     recorder(data.path())
-        .append(Some("run-1"), "t@l", "session_end", json!({"reason": "done"}))
+        .append(
+            Some("run-1"),
+            "t@l",
+            "session_end",
+            json!({"reason": "done"}),
+        )
         .await
         .unwrap();
     let third = shipper.ship_once().await.unwrap();
@@ -96,7 +105,12 @@ async fn anchors_catch_self_consistent_rewrite_by_key_holder() {
     std::fs::remove_file(day_file(data.path(), today)).unwrap();
     std::fs::remove_file(manifest_file(data.path(), today)).unwrap();
     recorder(data.path())
-        .append(Some("run-1"), "t@l", "run_started", json!({"agent": "innocent"}))
+        .append(
+            Some("run-1"),
+            "t@l",
+            "run_started",
+            json!({"agent": "innocent"}),
+        )
         .await
         .unwrap();
 
@@ -153,13 +167,19 @@ async fn intact_trail_verifies_against_its_anchors() {
     // More records after the last ship are fine — anchors pin a
     // prefix, not the final state.
     recorder(data.path())
-        .append(Some("run-1"), "t@l", "session_end", json!({"reason": "done"}))
+        .append(
+            Some("run-1"),
+            "t@l",
+            "session_end",
+            json!({"reason": "done"}),
+        )
         .await
         .unwrap();
 
-    let key_id = SigningService::load("production", Some(KEY)).unwrap().key_id;
-    let reports =
-        verify_dir_with_anchors(data.path(), &[key_id], Some(anchors.path())).unwrap();
+    let key_id = SigningService::load("production", Some(KEY))
+        .unwrap()
+        .key_id;
+    let reports = verify_dir_with_anchors(data.path(), &[key_id], Some(anchors.path())).unwrap();
     assert!(!reports.is_empty());
     for r in &reports {
         assert!(r.error.is_none(), "{}: {:?}", r.path.display(), r.error);

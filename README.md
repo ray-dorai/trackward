@@ -52,6 +52,7 @@ recorder can only add to. Together:
 | Re-sign with another key                | pinned `key_id` (`verify --key-id`)       |
 | Self-consistent rewrite *with* the key  | shipped anchors (`verify --anchors`)      |
 | Recorder silently down                  | heartbeats + `verify --max-gap`           |
+| Recorder control/start/clean stop        | signed lifecycle records                  |
 
 A crash is not an attack: appends are fsynced, and the manifest is
 allowed to pin any verified *prefix* of the chain, so losing the
@@ -80,6 +81,50 @@ trackward verify /path/to/trackward-data \
 trackward export <run-id>   # records + artifact bytes + signed
                             # manifests, self-verified on write
 ```
+
+## Record an agent session
+
+The launcher initializes a stable private installation on first use, starts a
+temporary recorder when no persistent recorder owns the data directory, and
+injects the correct capture integration without modifying the agent's config:
+
+```bash
+trackward run claude
+trackward run codex -- --model gpt-5.6
+trackward run pi -- --resume
+trackward run omp -- --model opus
+```
+
+Arguments after the agent name (and optional `--`) pass through unchanged. All
+four launchers use `~/.trackward/spool`, `~/.trackward/data`, a stable 0600
+signing key, and embedded integration assets. Override the installation root
+with `TRACKWARD_HOME`.
+
+For a recorder that remains available between sessions:
+
+```bash
+trackward init       # private dirs, stable production key, embedded adapters
+trackward on         # install and enable trackward.service for this user
+trackward doctor     # agent binaries, key, and recorder state
+trackward off        # stop and disable the user service
+```
+
+`trackward on` starts the recorder; it does not rewrite Claude or Codex user
+configuration. Continue launching recorded sessions with `trackward run`, which
+reuses the service. `trackward integrations` prints the materialized adapter
+paths for users who prefer to configure an agent permanently.
+
+Recorder control is part of the audit trail, not just the system journal.
+Initialization, enable/disable requests and confirmed outcomes, process starts,
+and clean signal-driven stops are ordinary hash-chained, Ed25519-signed records.
+Control requests carry unique IDs; the CLI does not acknowledge a request until
+the containing chain and signed manifest verify. `on` additionally confirms the
+writer lock before recording `recorder_enabled`; `off` records and confirms its
+request before stopping, then records `recorder_disabled` only after the lock is
+released. A crash cannot honestly write a clean-stop record, so it appears as a
+`recorder_started` without a matching `recorder_stopping`, followed by a
+heartbeat gap. As with every local record, ship immutable manifest snapshots
+off-host if the threat model includes a signing-key holder rewriting history.
 
 ## Capture layers
 

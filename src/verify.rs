@@ -183,7 +183,14 @@ fn verify_day_file(
     let manifest: Value = match fs::read(&manifest_path) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(v) => v,
-            Err(e) => return Ok(fail(path, records, None, format!("manifest: invalid JSON: {e}"))),
+            Err(e) => {
+                return Ok(fail(
+                    path,
+                    records,
+                    None,
+                    format!("manifest: invalid JSON: {e}"),
+                ))
+            }
         },
         Err(_) => {
             return Ok(fail(
@@ -194,7 +201,10 @@ fn verify_day_file(
             ))
         }
     };
-    let key_id = manifest.get("key_id").and_then(Value::as_str).map(String::from);
+    let key_id = manifest
+        .get("key_id")
+        .and_then(Value::as_str)
+        .map(String::from);
 
     if let Err(msg) = check_manifest(
         &manifest,
@@ -264,8 +274,8 @@ fn check_artifact(line: &str, root: &Path) -> Result<(), String> {
     ) else {
         return Err("artifact record missing path/sha256".into());
     };
-    let bytes = fs::read(root.join(rel))
-        .map_err(|e| format!("artifact blob {rel} unreadable: {e}"))?;
+    let bytes =
+        fs::read(root.join(rel)).map_err(|e| format!("artifact blob {rel} unreadable: {e}"))?;
     let computed = hex::encode(Sha256::digest(&bytes));
     if computed != sha {
         return Err(format!(
@@ -353,8 +363,11 @@ pub(crate) fn manifest_signature_ok(map: &Map<String, Value>) -> Result<[u8; 32]
         .map_err(|e| format!("signature: {e}"))?
         .try_into()
         .map_err(|_| "signature must be 64 bytes".to_string())?;
-    vk.verify(canonical(&unsigned).as_bytes(), &Signature::from_bytes(&sig))
-        .map_err(|_| "bad signature".to_string())?;
+    vk.verify(
+        canonical(&unsigned).as_bytes(),
+        &Signature::from_bytes(&sig),
+    )
+    .map_err(|_| "bad signature".to_string())?;
     Ok(pk)
 }
 
@@ -452,7 +465,11 @@ fn check_anchors(
     };
     for entry in entries {
         let path = entry.map_err(|e| format!("anchor store: {e}"))?.path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_string();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("?")
+            .to_string();
         let value: Value = fs::read(&path)
             .map_err(|e| format!("anchor {name}: {e}"))
             .and_then(|b| {

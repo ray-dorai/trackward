@@ -28,9 +28,15 @@ async fn export_is_self_contained_and_scoped_to_the_run() {
     )
     .await
     .unwrap();
-    rec.store_artifact(Some("run-1"), "t@l", "transcript", "text/plain", b"ground truth\n")
-        .await
-        .unwrap();
+    rec.store_artifact(
+        Some("run-1"),
+        "t@l",
+        "transcript",
+        "text/plain",
+        b"ground truth\n",
+    )
+    .await
+    .unwrap();
     // Noise from another run must not leak into the dossier.
     rec.append(Some("run-2"), "t@l", "run_started", json!({"agent": "b"}))
         .await
@@ -41,7 +47,10 @@ async fn export_is_self_contained_and_scoped_to_the_run() {
     let records = bundle["records"].as_array().unwrap();
     assert_eq!(records.len(), 3);
     assert!(records.iter().all(|r| r["run"] == "run-1"));
-    let kinds: Vec<&str> = records.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    let kinds: Vec<&str> = records
+        .iter()
+        .map(|r| r["kind"].as_str().unwrap())
+        .collect();
     assert_eq!(kinds, ["run_started", "tool_call", "artifact"]);
 
     // Artifact bytes travel inside the bundle, keyed by sha256.

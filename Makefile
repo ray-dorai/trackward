@@ -1,4 +1,4 @@
-.PHONY: build run test compat verify keygen ship
+.PHONY: build run test compat verify keygen ship init on off doctor
 
 ship:
 	cargo run --release -- ship
@@ -20,3 +20,15 @@ verify:
 
 keygen:
 	cargo run --release -- keygen
+
+init:
+	cargo run --release -- init
+
+on:
+	cargo run --release -- on
+
+off:
+	cargo run --release -- off
+
+doctor:
+	cargo run --release -- doctor

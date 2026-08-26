@@ -44,8 +44,8 @@ impl SigningService {
     pub fn load(env: &str, key_hex: Option<&str>) -> Result<Self, SigningError> {
         let signing_key = match (env, key_hex) {
             (_, Some(hex_str)) => {
-                let bytes = hex::decode(hex_str.trim())
-                    .map_err(|e| SigningError::NotHex(e.to_string()))?;
+                let bytes =
+                    hex::decode(hex_str.trim()).map_err(|e| SigningError::NotHex(e.to_string()))?;
                 let arr: [u8; 32] = bytes
                     .as_slice()
                     .try_into()
@@ -78,8 +78,12 @@ impl SigningService {
 
     pub fn from_env() -> Self {
         let env = std::env::var("TRACKWARD_ENV").unwrap_or_else(|_| "development".into());
-        let key_hex = std::env::var("TRACKWARD_SIGNING_KEY_HEX").ok().filter(|s| !s.is_empty());
-        let key_file = std::env::var("TRACKWARD_SIGNING_KEY_FILE").ok().filter(|s| !s.is_empty());
+        let key_hex = std::env::var("TRACKWARD_SIGNING_KEY_HEX")
+            .ok()
+            .filter(|s| !s.is_empty());
+        let key_file = std::env::var("TRACKWARD_SIGNING_KEY_FILE")
+            .ok()
+            .filter(|s| !s.is_empty());
         let result = match (key_hex, key_file) {
             (Some(_), Some(_)) => Err(SigningError::BothKeySources),
             (None, Some(file)) => Self::load_from_file(&env, Path::new(&file)),
@@ -122,13 +126,17 @@ mod tests {
 
     #[test]
     fn invalid_hex_is_rejected_even_in_development() {
-        let err = SigningService::load("development", Some("not-hex")).err().unwrap();
+        let err = SigningService::load("development", Some("not-hex"))
+            .err()
+            .unwrap();
         assert!(matches!(err, SigningError::NotHex(_)));
     }
 
     #[test]
     fn wrong_length_key_is_rejected() {
-        let err = SigningService::load("production", Some("deadbeef")).err().unwrap();
+        let err = SigningService::load("production", Some("deadbeef"))
+            .err()
+            .unwrap();
         assert!(matches!(err, SigningError::WrongLength(4)));
     }
 

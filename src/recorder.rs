@@ -39,8 +39,7 @@ pub struct Recorder {
 /// Free space (MiB) on the filesystem holding `path`.
 pub fn free_mb(path: &Path) -> std::io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(std::io::Error::other)?;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
         return Err(std::io::Error::last_os_error());
@@ -53,7 +52,10 @@ pub fn free_mb(path: &Path) -> std::io::Result<u64> {
 /// scroll past — so it is private by construction.
 fn create_private_dirs(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
 }
 
 struct Tip {
@@ -134,7 +136,12 @@ impl Recorder {
             .write(true)
             .truncate(false)
             .open(self.data_dir.join(".lock"))?;
-        let rc = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX | libc::LOCK_NB) };
+        let rc = unsafe {
+            libc::flock(
+                std::os::fd::AsRawFd::as_raw_fd(&file),
+                libc::LOCK_EX | libc::LOCK_NB,
+            )
+        };
         if rc != 0 {
             return Err(std::io::Error::other(format!(
                 "data dir lock on {}: held by another trackward recorder",
@@ -202,7 +209,8 @@ impl Recorder {
         kind: &str,
         body: Value,
     ) -> std::io::Result<Value> {
-        self.append_on_full(date, run, actor, kind, body, None).await
+        self.append_on_full(date, run, actor, kind, body, None)
+            .await
     }
 
     async fn append_on_full(
@@ -231,7 +239,13 @@ impl Recorder {
         type Queued = (Option<String>, String, String, Value, Option<String>);
         let mut queue: Vec<Queued> = Vec::new();
         if let Some(salvage) = t.pending_salvage.take() {
-            queue.push((None, "trackward".into(), "tail_salvaged".into(), salvage, None));
+            queue.push((
+                None,
+                "trackward".into(),
+                "tail_salvaged".into(),
+                salvage,
+                None,
+            ));
         }
         if let Some(last) = t.last_ts {
             if now + chrono::Duration::seconds(1) < last {
@@ -257,7 +271,10 @@ impl Recorder {
 
         let path = day_file(&self.data_dir, date);
         create_private_dirs(path.parent().expect("day file has a parent"))?;
-        let mut file = fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)?;
 
         let mut last_record = None;
         for (run, actor, kind, body, ts_source) in queue {
@@ -437,7 +454,10 @@ impl Recorder {
     /// Rewrite the day's signed manifest (atomic: tmp + rename).
     fn write_manifest(&self, date: NaiveDate, tip: &Tip) -> std::io::Result<()> {
         let mut m = Map::new();
-        m.insert("date".into(), Value::String(date.format("%Y-%m-%d").to_string()));
+        m.insert(
+            "date".into(),
+            Value::String(date.format("%Y-%m-%d").to_string()),
+        );
         m.insert(
             "file".into(),
             Value::String(format!("{}.jsonl", date.format("%Y-%m-%d"))),

@@ -139,7 +139,13 @@ impl Harvester {
 
         if kind == "artifact_file" {
             return self
-                .ingest_artifact_file(recorder, run.as_deref(), &actor, &body, ts_source.as_deref())
+                .ingest_artifact_file(
+                    recorder,
+                    run.as_deref(),
+                    &actor,
+                    &body,
+                    ts_source.as_deref(),
+                )
                 .await;
         }
         recorder
@@ -161,7 +167,10 @@ impl Harvester {
         _ts_source: Option<&str>,
     ) -> std::io::Result<()> {
         let path = body.get("path").and_then(Value::as_str).unwrap_or_default();
-        let label = body.get("label").and_then(Value::as_str).unwrap_or_default();
+        let label = body
+            .get("label")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let media_type = body
             .get("media_type")
             .and_then(Value::as_str)
@@ -173,7 +182,12 @@ impl Harvester {
             Ok(b) => b,
             Err(e) => {
                 recorder
-                    .append(run, actor, "artifact_error", error(format!("unreadable: {e}")))
+                    .append(
+                        run,
+                        actor,
+                        "artifact_error",
+                        error(format!("unreadable: {e}")),
+                    )
                     .await?;
                 return Ok(());
             }

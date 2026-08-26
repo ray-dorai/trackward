@@ -45,7 +45,10 @@ pub fn build_router(state: AppState) -> Router {
             "/artifacts",
             post(upload_artifact).layer(DefaultBodyLimit::max(MAX_ARTIFACT_BYTES)),
         )
-        .route_layer(middleware::from_fn_with_state(state.clone(), require_bearer));
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_bearer,
+        ));
 
     Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -136,7 +139,10 @@ async fn tool_invocation(
     headers: HeaderMap,
     Json(input): Json<Value>,
 ) -> Response {
-    let run_id = input.get("run_id").and_then(Value::as_str).map(String::from);
+    let run_id = input
+        .get("run_id")
+        .and_then(Value::as_str)
+        .map(String::from);
     let body = json!({
         "tool": input.get("tool").cloned().unwrap_or(Value::Null),
         "input": input.get("input").cloned().unwrap_or(Value::Null),
@@ -168,7 +174,13 @@ async fn upload_artifact(
         .to_string();
     match state
         .recorder
-        .store_artifact(run_id.as_deref(), &actor(&headers), &label, &media_type, &body)
+        .store_artifact(
+            run_id.as_deref(),
+            &actor(&headers),
+            &label,
+            &media_type,
+            &body,
+        )
         .await
     {
         Ok(record) => {

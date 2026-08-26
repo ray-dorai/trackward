@@ -68,7 +68,11 @@ impl Sink {
                 std::fs::write(&tmp, &bytes)?;
                 std::fs::rename(&tmp, &path)
             }
-            Sink::S3 { client, bucket, prefix } => client
+            Sink::S3 {
+                client,
+                bucket,
+                prefix,
+            } => client
                 .put_object()
                 .bucket(bucket)
                 .key(format!("{prefix}{key}"))
@@ -90,7 +94,11 @@ impl Sink {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(e),
             },
-            Sink::S3 { client, bucket, prefix } => {
+            Sink::S3 {
+                client,
+                bucket,
+                prefix,
+            } => {
                 match client
                     .head_object()
                     .bucket(bucket)
@@ -107,7 +115,9 @@ impl Sink {
     }
 }
 
-fn is_not_found(e: &aws_sdk_s3::error::SdkError<aws_sdk_s3::operation::head_object::HeadObjectError>) -> bool {
+fn is_not_found(
+    e: &aws_sdk_s3::error::SdkError<aws_sdk_s3::operation::head_object::HeadObjectError>,
+) -> bool {
     matches!(
         e,
         aws_sdk_s3::error::SdkError::ServiceError(se) if se.err().is_not_found()
@@ -157,9 +167,8 @@ impl Shipper {
                 } else if name.ends_with(".manifest.json") {
                     // Manifest: one immutable object per signed state.
                     let bytes = std::fs::read(&entry)?;
-                    let m: Value = serde_json::from_slice(&bytes).map_err(|e| {
-                        std::io::Error::other(format!("{}: {e}", entry.display()))
-                    })?;
+                    let m: Value = serde_json::from_slice(&bytes)
+                        .map_err(|e| std::io::Error::other(format!("{}: {e}", entry.display())))?;
                     let date = m.get("date").and_then(Value::as_str).unwrap_or("unknown");
                     let records = m.get("records").and_then(Value::as_u64).unwrap_or(0);
                     let head = m.get("head").and_then(Value::as_str).unwrap_or("null");
@@ -195,7 +204,9 @@ fn file_name(path: &Path) -> String {
 
 fn read_dir_sorted(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut entries = match std::fs::read_dir(dir) {
-        Ok(rd) => rd.map(|e| e.map(|e| e.path())).collect::<Result<Vec<_>, _>>()?,
+        Ok(rd) => rd
+            .map(|e| e.map(|e| e.path()))
+            .collect::<Result<Vec<_>, _>>()?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e),
     };

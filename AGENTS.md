@@ -30,6 +30,13 @@ call (or anything that can hang) in an agent's capture path.
   on write via `export::verify_export`.
 - `trackward status` — pre-flight: capture liveness per spool, drain
   backlog, disk free, verify state, key/ship config.
+- `trackward init` / `run <claude|codex|pi|omp>` — create the stable private
+  `~/.trackward` layout and launch one agent with its embedded capture adapter;
+  `run` starts a temporary loopback recorder when the user service is absent.
+- `trackward on` / `off` / `doctor` / `integrations` — manage and inspect the
+  persistent user recorder and materialized agent adapters. Control transitions
+  are signed lifecycle records; requests return only after their unique ID is
+  covered by a verified chain and manifest.
 - `trackward keygen` — production signing key + key_id.
 
 Recorder invariants: appends fsync before acknowledging; the day
@@ -40,6 +47,10 @@ over loss); `ts` is the recorder's clock (chain order, day placement),
 `ts_source` the capture layer's claim; a backwards clock step is
 recorded as a `clock_step` event; under `TRACKWARD_MIN_FREE_MB` of
 free disk, artifacts are shed while events keep flowing.
+Recorder processes append `recorder_started` after taking the writer lock and
+`recorder_stopping` on graceful SIGINT/SIGTERM. Never claim
+`recorder_stopped` from the dying process: an unclean death is evidenced by the
+missing stopping event plus the heartbeat gap.
 
 Output: `TRACKWARD_DATA_DIR/YYYY-MM/YYYY-MM-DD.jsonl` (one record per
 line), `YYYY-MM-DD.manifest.json` (signed chain head, rewritten every

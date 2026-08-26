@@ -15,7 +15,9 @@ fn recorder(dir: &std::path::Path) -> Recorder {
 }
 
 fn key_id() -> String {
-    SigningService::load("production", Some(KEY)).unwrap().key_id
+    SigningService::load("production", Some(KEY))
+        .unwrap()
+        .key_id
 }
 
 async fn write_two_days(dir: &std::path::Path) -> Recorder {
@@ -24,9 +26,15 @@ async fn write_two_days(dir: &std::path::Path) -> Recorder {
         // Scoped so the writer lock releases before the "restarted"
         // recorder below takes it.
         let rec = recorder(dir);
-        rec.append_on(yesterday, Some("run-1"), "t@l", "run_started", json!({"agent": "a"}))
-            .await
-            .unwrap();
+        rec.append_on(
+            yesterday,
+            Some("run-1"),
+            "t@l",
+            "run_started",
+            json!({"agent": "a"}),
+        )
+        .await
+        .unwrap();
         rec.append_on(
             yesterday,
             Some("run-1"),
@@ -42,9 +50,14 @@ async fn write_two_days(dir: &std::path::Path) -> Recorder {
     rec.append(Some("run-2"), "t@l", "run_started", json!({"agent": "a"}))
         .await
         .unwrap();
-    rec.append(Some("run-2"), "t@l", "session_end", json!({"reason": "done"}))
-        .await
-        .unwrap();
+    rec.append(
+        Some("run-2"),
+        "t@l",
+        "session_end",
+        json!({"reason": "done"}),
+    )
+    .await
+    .unwrap();
     rec
 }
 
@@ -123,7 +136,12 @@ async fn resigned_manifest_with_different_key_is_caught_by_pinning() {
         SigningService::load("production", Some(attacker_key)).unwrap(),
     );
     attacker
-        .append(Some("run-2"), "t@l", "run_started", json!({"agent": "innocent"}))
+        .append(
+            Some("run-2"),
+            "t@l",
+            "run_started",
+            json!({"agent": "innocent"}),
+        )
         .await
         .unwrap();
 
@@ -152,9 +170,14 @@ async fn manifest_lag_after_crash_is_not_a_tamper_alarm() {
         .await
         .unwrap();
     let manifest_at_2 = std::fs::read(manifest_file(dir.path(), today)).unwrap();
-    rec.append(Some("run-1"), "t@l", "session_end", json!({"reason": "crash"}))
-        .await
-        .unwrap();
+    rec.append(
+        Some("run-1"),
+        "t@l",
+        "session_end",
+        json!({"reason": "crash"}),
+    )
+    .await
+    .unwrap();
     // Simulate the lost manifest write.
     std::fs::write(manifest_file(dir.path(), today), manifest_at_2).unwrap();
 
@@ -218,11 +241,17 @@ async fn keyring_accepts_any_pinned_key_and_rejects_outsiders() {
 
     let ring = vec![other.key_id.clone(), key_id()];
     let reports = verify_dir(dir.path(), &ring).unwrap();
-    assert!(reports.iter().all(|r| r.error.is_none()), "keyring must accept");
+    assert!(
+        reports.iter().all(|r| r.error.is_none()),
+        "keyring must accept"
+    );
 
     let wrong_ring = vec![other.key_id];
     let reports = verify_dir(dir.path(), &wrong_ring).unwrap();
-    let err = reports.iter().find_map(|r| r.error.clone()).expect("must reject");
+    let err = reports
+        .iter()
+        .find_map(|r| r.error.clone())
+        .expect("must reject");
     assert!(err.contains("key_id"), "{err}");
 }
 
@@ -247,10 +276,12 @@ async fn wall_clock_regression_is_recorded_as_clock_step() {
     let kinds: Vec<String> = std::fs::read_to_string(&day)
         .unwrap()
         .lines()
-        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"]
-            .as_str()
-            .unwrap()
-            .to_string())
+        .map(|l| {
+            serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
         .collect();
     assert_eq!(kinds, ["run_started", "clock_step", "tool_call"]);
     let reports = verify_dir(dir.path(), &[key_id()]).unwrap();
@@ -315,16 +346,24 @@ async fn torn_tail_is_quarantined_and_the_chain_continues() {
     let kinds: Vec<String> = std::fs::read_to_string(&day)
         .unwrap()
         .lines()
-        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"]
-            .as_str()
-            .unwrap()
-            .to_string())
+        .map(|l| {
+            serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
         .collect();
-    assert_eq!(kinds, ["run_started", "tool_call", "tail_salvaged", "session_end"]);
+    assert_eq!(
+        kinds,
+        ["run_started", "tool_call", "tail_salvaged", "session_end"]
+    );
 
     // The fragment is preserved, not destroyed.
     let torn = std::fs::read_to_string(day.with_extension("jsonl.torn")).unwrap();
-    assert!(torn.contains("half"), "fragment must be quarantined: {torn}");
+    assert!(
+        torn.contains("half"),
+        "fragment must be quarantined: {torn}"
+    );
 
     let reports = verify_dir(dir.path(), &[key_id()]).unwrap();
     assert!(reports[0].error.is_none(), "{:?}", reports[0].error);
@@ -363,7 +402,7 @@ fn gap_scan_flags_only_silences_longer_than_the_threshold() {
     use trackward::verify::gaps;
     let ts = [
         Utc.with_ymd_and_hms(2026, 7, 17, 10, 0, 0).unwrap(),
-        Utc.with_ymd_and_hms(2026, 7, 17, 10, 5, 0).unwrap(),  // 5 min — fine
+        Utc.with_ymd_and_hms(2026, 7, 17, 10, 5, 0).unwrap(), // 5 min — fine
         Utc.with_ymd_and_hms(2026, 7, 17, 11, 30, 0).unwrap(), // 85 min — a silence
         Utc.with_ymd_and_hms(2026, 7, 17, 11, 31, 0).unwrap(),
     ];
@@ -383,7 +422,13 @@ async fn tampered_artifact_blob_is_caught() {
         .await
         .unwrap();
     let record = rec
-        .store_artifact(Some("run-1"), "t@l", "transcript", "application/x-ndjson", b"line1\n")
+        .store_artifact(
+            Some("run-1"),
+            "t@l",
+            "transcript",
+            "application/x-ndjson",
+            b"line1\n",
+        )
         .await
         .unwrap();
     let rel = record["body"]["path"].as_str().unwrap().to_string();

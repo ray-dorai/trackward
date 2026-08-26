@@ -35,6 +35,7 @@
 //! round-trips byte-identically. Never enable serde_json's
 //! `preserve_order` feature — it would orphan every existing file.
 
+pub mod control;
 pub mod export;
 pub mod harvest;
 pub mod recorder;

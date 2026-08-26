@@ -84,7 +84,9 @@ pub fn export_run(data_dir: &Path, run_id: &str) -> std::io::Result<Value> {
     }
 
     if records.is_empty() {
-        return Err(std::io::Error::other(format!("no records for run {run_id}")));
+        return Err(std::io::Error::other(format!(
+            "no records for run {run_id}"
+        )));
     }
     Ok(json!({
         "trackward_export": 1,
@@ -130,7 +132,9 @@ pub fn verify_export(bundle: &Value) -> Result<(), String> {
             .map_err(|e| format!("artifact {sha}: {e}"))?;
         let computed = hex::encode(Sha256::digest(&bytes));
         if &computed != sha {
-            return Err(format!("artifact {sha}: bytes hash to {computed} — blob altered"));
+            return Err(format!(
+                "artifact {sha}: bytes hash to {computed} — blob altered"
+            ));
         }
     }
 

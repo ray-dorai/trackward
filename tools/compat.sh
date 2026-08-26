@@ -53,10 +53,23 @@ if [[ "$MODE" == --latest ]]; then
   rg -q sessionManager "$PI_TYPES" || { echo "pi context lost sessionManager"; exit 1; }
   rg -q sessionManager "$OMP_TYPES" || { echo "omp context lost sessionManager"; exit 1; }
   printf 'sampled release type contracts: pi=%s omp=%s\n' "$LATEST_PI" "$LATEST_OMP"
+  npm install --silent --prefix "$TMP/claude" "@anthropic-ai/claude-code@$LATEST_CLAUDE"
+  "$TMP/claude/node_modules/.bin/claude" \
+    --settings "$ROOT/examples/claude-code/settings.json" --version >/dev/null
+  printf 'latest Claude settings parser: %s ok\n' "$LATEST_CLAUDE"
 fi
 
 cd "$ROOT"
 cargo build --quiet
+EMBED_HOME="$LOAD_TMP/embedded-home"
+TRACKWARD_HOME="$EMBED_HOME" target/debug/trackward init >/dev/null
+claude --settings "$EMBED_HOME/integrations/claude-code/settings.json" --version >/dev/null
+codex --strict-config -c "notify=[\"bash\",\"$EMBED_HOME/integrations/codex/trackward-codex-notify.sh\"]" --version >/dev/null
+TRACKWARD_SPOOL_DIR="$LOAD_TMP/spool" pi --no-extensions \
+  -e "$EMBED_HOME/integrations/pi/trackward-pi.ts" --list-models nomatch >/dev/null
+TRACKWARD_SPOOL_DIR="$LOAD_TMP/spool" omp models --json --no-extensions \
+  -e "$EMBED_HOME/integrations/omp/trackward-omp.ts" >/dev/null
+echo "embedded CLI integration loaders: ok"
 examples/codex/run-tests.sh
 examples/claude-code/run-tests.sh
 examples/pi/run-tests.sh
