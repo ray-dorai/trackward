@@ -30,9 +30,18 @@ SESSIONS="$WORK/sessions/2026/07/17"
 mkdir -p "$SESSIONS"
 ROLLOUT="$SESSIONS/rollout-2026-07-17T18-00-00-abc.jsonl"
 printf '%s\n' \
-  '{"type":"message","role":"user","content":[{"type":"input_text","text":"list files"}]}' \
+  '{"type":"session_meta","payload":{"id":"th1"}}' \
   '{"type":"function_call","name":"shell","arguments":"{\"command\":[\"ls\"]}"}' \
   > "$ROLLOUT"
+
+# A concurrently active thread has the newest mtime. Correlation must use
+# session metadata, not "newest rollout wins".
+OTHER="$SESSIONS/rollout-2026-07-17T18-01-00-other.jsonl"
+printf '%s\n' \
+  '{"type":"session_meta","payload":{"id":"other-thread"}}' \
+  '{"type":"message","role":"user","content":"must-not-be-captured"}' \
+  > "$OTHER"
+touch "$OTHER"
 
 PAYLOAD='{"type":"agent-turn-complete","turn-id":"t1","thread-id":"th1","input-messages":["list files"],"last-assistant-message":"done"}'
 
@@ -54,6 +63,9 @@ KINDS=$(jq -r .kind "$DAY")
 grep -q '^run_started$' <<<"$KINDS" || fail "no run_started"
 [[ $(grep -c '^agent_turn_complete$' <<<"$KINDS") -eq 1 ]] || fail "expected 1 agent_turn_complete"
 [[ $(grep -c '^transcript_codex$' <<<"$KINDS") -eq 2 ]] || fail "expected 2 transcript_codex, got: $KINDS"
+jq -se 'any(.[]; .kind=="transcript_codex" and .body.line.payload.id == "th1")' "$DAY" >/dev/null \
+  || fail "notify thread was correlated to the wrong rollout"
+! grep -q 'must-not-be-captured' "$DAY" || fail "captured a concurrent thread rollout"
 pass "first turn: captured offline, harvested, turn + 2 rollout lines"
 
 # 2. The run is stamped with agent=codex and the payload survives.

@@ -107,7 +107,7 @@ async fn partial_trailing_line_waits_for_completion() {
     let rest = &spool_line("tool_call", json!({"tool": "bash"}))[20..];
     use std::io::Write as _;
     let mut file = std::fs::OpenOptions::new().append(true).open(&f).unwrap();
-    write!(file, "{rest}\n").unwrap();
+    writeln!(file, "{rest}").unwrap();
     assert_eq!(h.harvest_once(&rec).await.unwrap(), 1);
     assert_eq!(kinds(data.path()), ["run_started", "tool_call"]);
 }

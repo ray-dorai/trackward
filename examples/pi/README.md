@@ -1,8 +1,8 @@
 # pi → Trackward
 
 One TypeScript extension that wires the [pi coding agent]
-(`@earendil-works/pi-coding-agent`) into Trackward. Of the three agent
-integrations this is the strongest: pi's `tool_call` extension event is
+(`@earendil-works/pi-coding-agent`) into Trackward. Alongside OMP, this has
+the strongest capture contract: pi's `tool_call` extension event is
 awaited *before the tool executes*, so — like the Claude Code hooks and
 unlike the Codex notify hook — intent is recorded in the signed chain
 before anything runs.

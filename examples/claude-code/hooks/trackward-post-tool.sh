@@ -19,7 +19,8 @@ RUN=$(jq -r .run_id "$STATE")
 # Pull the most-recent matching pending call (LIFO; tool calls are
 # typically synchronous, so the last queued is the one resolving).
 PENDING="/tmp/trackward-claude-${SESSION_ID}-pending.jsonl"
-CALL_ID="cc-fallback-$(date +%s%N)-$$"
+CALL_ID=$(echo "$INPUT" | jq -r '.tool_use_id // empty')
+[[ -n "$CALL_ID" ]] || CALL_ID="cc-fallback-$(date +%s%N)-$$"
 if [[ -f "$PENDING" ]]; then
   MATCH=$(grep -F "\"tool\":\"$TOOL_NAME\"" "$PENDING" | tail -1 || true)
   if [[ -n "$MATCH" ]]; then
@@ -34,5 +35,5 @@ trackward_emit "$SESSION_ID" "$RUN" tool_result "$(jq -n \
   '{call_id: $cid, tool: $tool, output: $out}')"
 
 trackward_emit "$SESSION_ID" "$RUN" tool_invocation "$(jq -n \
-  --arg tool "$TOOL_NAME" --argjson input "$TOOL_INPUT" --argjson out "$TOOL_RESPONSE" \
-  '{tool: $tool, input: $input, output: $out, status: "ok"}')"
+  --arg cid "$CALL_ID" --arg tool "$TOOL_NAME" --argjson input "$TOOL_INPUT" --argjson out "$TOOL_RESPONSE" \
+  '{call_id: $cid, tool: $tool, input: $input, output: $out, status: "ok"}')"

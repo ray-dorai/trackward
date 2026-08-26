@@ -12,7 +12,7 @@
 //! detectable too".
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveDate, SecondsFormat, Utc};
@@ -132,6 +132,7 @@ impl Recorder {
         let file = fs::OpenOptions::new()
             .create(true)
             .write(true)
+            .truncate(false)
             .open(self.data_dir.join(".lock"))?;
         let rc = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {

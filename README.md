@@ -21,7 +21,7 @@ ingestion:
 agent hot path              trackward serve                 off-host
 ─────────────              ────────────────                ─────────
 spool/claude-code-<sid>.jsonl ─┐
-spool/pi-<sid>.jsonl          ─┼─ harvest → chain → sign ──→ S3 Object
+spool/pi|omp-<sid>.jsonl      ─┼─ harvest → chain → sign ──→ S3 Object
 spool/codex-<tid>.jsonl       ─┘   (at-least-once)           Lock / WORM
 ```
 
@@ -105,11 +105,15 @@ host):
   file into `~/.pi/agent/extensions/`; records prompts, tool calls
   (*before* they execute — pi awaits the handler), results, assistant
   messages, and pins pi's session file at shutdown.
+- **OMP extension** ([`examples/omp/`](examples/omp/)) — uses the same
+  pre-execution lifecycle contract through OMP's native `.omp/extensions/`
+  discovery and records an OMP-specific actor/run identity.
 
 ## Development
 
 ```bash
 cargo test           # no external services needed
+tools/compat.sh --latest  # sample current release contracts + all adapters
 tools/faultsim.sh    # fault injection: kill -9 loops + real ENOSPC
                      # on a 2 MiB tmpfs (unprivileged user namespace)
 cargo run -- serve

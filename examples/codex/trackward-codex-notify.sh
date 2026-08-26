@@ -71,11 +71,22 @@ fi
 KIND=$(echo "$PAYLOAD" | jq -r '.type // "codex_notify"' | tr '-' '_')
 emit "$KIND" "$PAYLOAD"
 
-# Stream 2: mirror new rollout lines. The payload doesn't name the
-# rollout file, so take the most recently modified one — with notify
-# firing at turn end, that is this thread's file.
-ROLLOUT=$(find "$SESSIONS" -name 'rollout-*.jsonl' -type f -printf '%T@ %p\n' 2>/dev/null \
-  | sort -rn | head -1 | cut -d' ' -f2-)
+# Stream 2: correlate by the session_meta id written as the rollout's first
+# record. Fall back to mtime only for older rollouts without session metadata.
+ROLLOUT=""
+while IFS= read -r candidate; do
+  META_ID=$(head -1 "$candidate" 2>/dev/null \
+    | jq -r 'select(.type == "session_meta") | .payload.id // empty' 2>/dev/null || true)
+  if [[ "$META_ID" == "$SID" ]]; then
+    ROLLOUT="$candidate"
+    break
+  fi
+done < <(find "$SESSIONS" -name 'rollout-*.jsonl' -type f -printf '%T@ %p\n' 2>/dev/null \
+  | sort -rn | cut -d' ' -f2-)
+if [[ -z "$ROLLOUT" ]]; then
+  ROLLOUT=$(find "$SESSIONS" -name 'rollout-*.jsonl' -type f -printf '%T@ %p\n' 2>/dev/null \
+    | sort -rn | head -1 | cut -d' ' -f2-)
+fi
 [[ -n "$ROLLOUT" && -f "$ROLLOUT" ]] || exit 0
 
 CURSOR="/tmp/trackward-codex-${SID}-cursor-$(echo -n "$ROLLOUT" | sha256sum | cut -c1-16)"

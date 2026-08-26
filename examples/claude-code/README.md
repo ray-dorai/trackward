@@ -1,6 +1,6 @@
 # Claude Code → Trackward
 
-Six bash hooks that wire any Claude Code install into Trackward, producing
+Seven bash hooks that wire any Claude Code install into Trackward, producing
 a hash-chained, signed audit dossier for every session.
 
 ## What gets recorded
@@ -12,11 +12,13 @@ Two parallel streams cover the same activity from different angles:
 - **`SessionStart`** — mints a Trackward run, stashes its id at
   `/tmp/trackward-claude-<session_id>.json`.
 - **`UserPromptSubmit`** — user prompt as `user_message` event.
-- **`PreToolUse`** — every tool call as `tool_call` with a synthesized
-  `call_id`. Synchronous and blocking by Claude Code's contract: exit
+- **`PreToolUse`** — every tool call as `tool_call` with Claude's stable
+  `tool_use_id` (or a legacy fallback). Synchronous and blocking by contract: exit
   code 2 would refuse the tool. (Today these always allow.)
 - **`PostToolUse`** — paired `tool_result` event plus a first-class
   `tool_invocation` row.
+- **`PostToolUseFailure`** — the same paired records for failed tools,
+  correlated with Claude's `tool_use_id` and marked `status: "error"`.
 - **`Stop`** — terminal assistant message as `model_response`, then
   `task_complete` marker. Fires only when the agent truly stops (no
   more iterations queued), so it's sparse.
@@ -113,8 +115,8 @@ evidence of agent behaviour.
 - **Session-state files in `/tmp`** are not durable across machine
   restarts mid-session. Acceptable for v1; revisit if customers run
   Claude Code in long-lived containers that survive a host reboot.
-- **`call_id` is synthesized client-side** (timestamp + pid). Good
-  enough for single-machine sessions; not unique across a fleet.
+- **Older releases without `tool_use_id`** fall back to a synthesized
+  client-side call id. Current releases preserve Claude's stable id.
 - **Hooks run under the user's shell environment.** A hook can only
   fail on a local filesystem error now (there is no network in the
   capture path); Claude Code by default continues past hook failures.

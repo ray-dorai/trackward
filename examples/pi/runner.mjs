@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const register = (await import(join(here, "trackward-pi.ts"))).default;
+const extension = process.env.TRACKWARD_EXTENSION ?? join(here, "trackward-pi.ts");
+const register = (await import(extension)).default;
 
 const handlers = new Map();
 const pi = {
@@ -20,7 +21,7 @@ const pi = {
   registerTool() {},
   registerShortcut() {},
 };
-register(pi);
+await register(pi);
 
 const ctx = {
   sessionManager: {

@@ -18,8 +18,10 @@ STATE="/tmp/trackward-claude-${SESSION_ID}.json"
 [[ -f "$STATE" ]] || exit 0
 RUN=$(jq -r .run_id "$STATE")
 
-# Mint a call_id locally so PreToolUse and PostToolUse can correlate.
-CALL_ID="cc-$(date +%s%N)-$$"
+# Current Claude Code supplies a stable tool_use_id to both pre/post events.
+# Retain a synthesized fallback for older releases.
+CALL_ID=$(echo "$INPUT" | jq -r '.tool_use_id // empty')
+[[ -n "$CALL_ID" ]] || CALL_ID="cc-$(date +%s%N)-$$"
 PENDING="/tmp/trackward-claude-${SESSION_ID}-pending.jsonl"
 jq -n --arg cid "$CALL_ID" --arg tool "$TOOL_NAME" --argjson input "$TOOL_INPUT" \
   '{call_id: $cid, tool: $tool, input: $input}' >> "$PENDING"

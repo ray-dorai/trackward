@@ -22,12 +22,24 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+// Structural subset shared by pi and OMP. Avoiding a runtime/package import is
+// intentional: the agents publish compatible APIs under different names.
+type ExtensionContext = {
+	sessionManager: {
+		getSessionId(): string;
+		getSessionFile?(): string | undefined;
+		getCwd(): string;
+	};
+};
+type ExtensionAPI = {
+	on(event: string, handler: (event: any, context: ExtensionContext) => unknown): void;
+};
 
 const SPOOL_DIR =
 	process.env.TRACKWARD_SPOOL_DIR ??
 	join(process.env.HOME ?? ".", ".trackward/spool");
-const ACTOR = process.env.TRACKWARD_ACTOR ?? `pi@${process.env.USER ?? "unknown"}`;
+const AGENT = process.env.TRACKWARD_AGENT_NAME ?? "pi";
+const ACTOR = process.env.TRACKWARD_ACTOR ?? `${AGENT}@${process.env.USER ?? "unknown"}`;
 const FAIL_LOUD = !!process.env.TRACKWARD_FAIL_LOUD;
 
 /** Spool-unwritable must not take the agent down unless asked to.
@@ -51,7 +63,7 @@ function guarded(op: () => void): void {
 
 /** Run identity survives pi restarts (resume) via a per-session state file. */
 function stateFile(sessionId: string): string {
-	return `/tmp/trackward-pi-${sessionId}.json`;
+	return `/tmp/trackward-${AGENT}-${sessionId}.json`;
 }
 
 function ensureRun(ctx: ExtensionContext): string {
@@ -62,10 +74,15 @@ function ensureRun(ctx: ExtensionContext): string {
 		if (parsed?.run_id) return parsed.run_id;
 	}
 	const runId = randomUUID();
-	writeFileSync(state, JSON.stringify({ run_id: runId, pi_session_id: sessionId }));
+	writeFileSync(state, JSON.stringify({ run_id: runId, agent: AGENT, agent_session_id: sessionId }));
+	const agentSessionKey = `${AGENT}_session_id`;
 	emitRaw(sessionId, runId, "run_started", {
-		agent: "pi",
-		metadata: { pi_session_id: sessionId, cwd: ctx.sessionManager.getCwd() },
+		agent: AGENT,
+		metadata: {
+			agent_session_id: sessionId,
+			[agentSessionKey]: sessionId,
+			cwd: ctx.sessionManager.getCwd(),
+		},
 	});
 	return runId;
 }
@@ -79,7 +96,7 @@ function emitRaw(sessionId: string, run: string, kind: string, body: unknown): v
 		kind,
 		body,
 	});
-	const file = join(SPOOL_DIR, `pi-${sessionId}.jsonl`);
+	const file = join(SPOOL_DIR, `${AGENT}-${sessionId}.jsonl`);
 	appendFileSync(file, line + "\n", { mode: 0o600 });
 	try {
 		chmodSync(file, 0o600);

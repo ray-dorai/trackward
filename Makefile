@@ -1,4 +1,4 @@
-.PHONY: build run test verify keygen ship
+.PHONY: build run test compat verify keygen ship
 
 ship:
 	cargo run --release -- ship
@@ -11,6 +11,9 @@ run:
 
 test:
 	cargo test
+
+compat:
+	tools/compat.sh --latest
 
 verify:
 	cargo run --release -- verify

@@ -11,13 +11,14 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-EXT="$HERE/trackward-pi.ts"
+EXT="${TRACKWARD_EXTENSION:-$HERE/trackward-pi.ts}"
+AGENT="${TRACKWARD_AGENT_NAME:-pi}"
 BIN="$REPO/target/release/trackward"
 [[ -x "$BIN" ]] || BIN="$REPO/target/debug/trackward"
 [[ -x "$BIN" ]] || { echo "build first: cargo build"; exit 2; }
 
 WORK=$(mktemp -d /tmp/tw-pi-test.XXXXXX)
-cleanup() { rm -rf "$WORK" /tmp/trackward-pi-pisess1.json; }
+cleanup() { rm -rf "$WORK" "/tmp/trackward-${AGENT}-pisess1.json"; }
 trap cleanup EXIT
 
 fail() { echo "FAIL: $*"; exit 1; }
@@ -40,7 +41,7 @@ harvest() { "$BIN" harvest >/dev/null || fail "harvest failed"; }
 # 1. Full session: capture is spool-only (no recorder running at all),
 #    then one harvest chains everything.
 node "$HERE/runner.mjs" session || fail "runner (session) exited non-zero"
-[[ -f "$WORK/spool/pi-pisess1.jsonl" ]] || fail "no spool file written"
+[[ -f "$WORK/spool/${AGENT}-pisess1.jsonl" ]] || fail "no spool file written"
 harvest
 DAY=$(find "$WORK/data" -name '*.jsonl' | head -1)
 [[ -n "$DAY" ]] || fail "no day file after harvest"
@@ -83,4 +84,4 @@ pass "resume reuses the run"
 "$BIN" verify "$WORK/data" >/dev/null || fail "trail does not verify"
 pass "trail verifies"
 
-echo "PASS: all pi extension tests"
+echo "PASS: all ${AGENT} extension tests"

@@ -46,10 +46,9 @@ prompt/response at the API boundary even if notify is misconfigured.
 - **Payload field names have shifted across Codex versions**; the hook
   tries the known spellings (`thread-id`, `turn-id`, snake_case
   variants) and falls back to `unknown` rather than dropping the event.
-- **Rollout selection is newest-file-by-mtime**, since the payload
-  doesn't name the file. Concurrent Codex threads on one machine can
-  interleave; the `rollout_file` tag on every event keeps them
-  separable after the fact.
+- **Rollout selection correlates the notify thread id** with the current
+  rollout's `session_meta.payload.id`. Old rollout formats without session
+  metadata retain a newest-file fallback, which is weaker under concurrency.
 
 ## Tests
 
